@@ -14,16 +14,57 @@ class MeetingProtocolAgent:
     Generates XML protocol output
     """
     
-    def __init__(self, openai_client):
+    def __init__(self, openai_client, previous_protocols=None):
         self.client = openai_client
-        self.identified_topics = None
-    
+        self.previous_protocols = previous_protocols
+        if self.previous_protocols is None:
+            self.identified_topics = None
+        else:
+            self.identified_topics = self._load_previous_topics(previous_protocols)
+
+    def _load_previous_topics(self, protocols):
+        """
+        Load topics and subtopics from previous protocols
+        """
+        topics_structure = {}
+        for protocol in protocols:
+            try:
+                tree = ET.parse(protocol)
+                root = tree.getroot()
+                for ob in root.findall('oberthema'):
+                    topic_name = ob.get('name')
+                    if topic_name not in topics_structure:
+                        topics_structure[topic_name] = []
+                    subtopics = [ut.get('name') for ut in ob.findall('unterthema')]
+                    for subtopic in subtopics:
+                        if subtopic not in topics_structure[topic_name]:
+                            topics_structure[topic_name].append(subtopic)
+                print(f"Geladene Themenstruktur aus {protocol}: {len([s for subtopics in topics_structure.values() for s in subtopics])} Unterthemen in {len(topics_structure)} Oberthemen")
+            except Exception as e:
+                print(f"Fehler beim Laden von {protocol}: {e}")
+                continue
+        return topics_structure
+
     def _create_topic_identification_prompt(self):
-        return """
+        previous_topics_info = ""
+        if self.identified_topics:
+            existing_structure = "\n".join([
+                f"- {topic}: {', '.join(subtopics)}"
+                for topic, subtopics in self.identified_topics.items()
+            ])
+            previous_topics_info = f"""
+BEREITS BEKANNTE THEMENSTRUKTUR AUS VORHERIGEN PROTOKOLLEN:
+{existing_structure}
+
+WICHTIG: Verwende diese bestehenden Themen wo möglich. Füge nur NEUE Themen hinzu, wenn das Transkript Inhalte enthält, die nicht in die bestehende Struktur passen.
+"""
+        
+        return f"""
 Du bist ein Experte für die Bauindustrie und Besprechungsanalyse.
 
 AUFGABE:
 Analysiere das gegebene Besprechungstranskript und identifiziere die relevanten Oberthemen und Unterthemen.
+{previous_topics_info}
 
 WICHTIGE REGELN:
 1. Identifiziere nur allgemeine Oberthemen aus der Bauindustrie (z. B. Rechtliches, Kostenanalyse, Baugenehmigungen, Architektur, Technik, Terminplanung, Organisation, Qualitätssicherung, Sicherheit, Nachhaltigkeit, etc.).
@@ -31,6 +72,7 @@ WICHTIGE REGELN:
 3. Beispiele für gute Unterthemen: unter "Architektur" → "Raumplanung", "Fassadengestaltung", "Barrierefreiheit"; unter "Technik" → "Heizung/Lüftung", "Elektroinstallation", "Sanitärtechnik".
 4. Vermeide zu spezifische Unterthemen wie "Fenster OG2" oder "Aufzug Schacht A".
 5. Gib nur die Themenstruktur aus, keine Besprechungspunkte.
+6. Priorisiere BESTEHENDE Themen aus vorherigen Protokollen und füge nur bei Bedarf neue hinzu.
 
 AUSGABEFORMAT:
 Gib die Struktur als einfache Liste aus:
@@ -126,9 +168,12 @@ Gib das Ergebnis direkt als gültiges XML aus, ohne zusätzliche Formatierung od
             print(topics_text)
             
             # Parse the topics structure
-            topics_structure = self._parse_topics_structure(topics_text)
-            self.identified_topics = topics_structure
-            return topics_structure
+            new_topics_structure = self._parse_topics_structure(topics_text)
+            
+            # Merge with existing topics from previous protocols
+            merged_topics = self._merge_topics_with_existing(new_topics_structure)
+            self.identified_topics = merged_topics
+            return merged_topics
             
         except Exception as e:
             print(f"Fehler bei der Themenidentifikation: {e}")
@@ -151,6 +196,37 @@ Gib das Ergebnis direkt als gültiges XML aus, ohne zusätzliche Formatierung od
                 topics_structure[current_topic].append(subtopic)
         
         return topics_structure
+
+    def _merge_topics_with_existing(self, new_topics):
+        """
+        Merge newly identified topics with existing ones from previous protocols
+        """
+        if not self.identified_topics:
+            print("Keine vorherigen Themen vorhanden - verwende neue Themenstruktur")
+            return new_topics
+            
+        merged_topics = self.identified_topics.copy()
+        added_topics = 0
+        added_subtopics = 0
+        
+        for topic, subtopics in new_topics.items():
+            if topic not in merged_topics:
+                # Completely new topic
+                merged_topics[topic] = subtopics
+                added_topics += 1
+                added_subtopics += len(subtopics)
+                print(f"Neues Oberthema hinzugefügt: '{topic}' mit {len(subtopics)} Unterthemen")
+            else:
+                # Topic exists, check for new subtopics
+                existing_subtopics = merged_topics[topic]
+                for subtopic in subtopics:
+                    if subtopic not in existing_subtopics:
+                        merged_topics[topic].append(subtopic)
+                        added_subtopics += 1
+                        print(f"Neues Unterthema hinzugefügt: '{subtopic}' unter '{topic}'")
+        
+        print(f"Themen-Merge abgeschlossen: {added_topics} neue Oberthemen, {added_subtopics} neue Unterthemen")
+        return merged_topics
 
     def extract_meeting_structure(self, transcript):
         """
@@ -199,13 +275,18 @@ Gib das Ergebnis direkt als gültiges XML aus, ohne zusätzliche Formatierung od
         """
         print("=== Zweistufiger Verarbeitungsprozess ===")
         
-        # Pass 1: Identify topics and subtopics
+        # If we have previous protocols, they're already loaded in __init__
+        if self.identified_topics:
+            print(f"Verwende existierende Themenstruktur aus vorherigen Protokollen: {len(self.identified_topics)} Oberthemen")
+        
+        # Pass 1: Identify topics and subtopics (will merge with existing if available)
         topics_structure = self.identify_topics_from_transcript(transcript)
         if not topics_structure:
             print("Fehler: Konnte Themen nicht identifizieren")
             return None
         
-        print(f"Identifizierte {len(topics_structure)} Oberthemen mit insgesamt {sum(len(subtopics) for subtopics in topics_structure.values())} Unterthemen")
+        total_subtopics = sum(len(subtopics) for subtopics in topics_structure.values())
+        print(f"Finale Themenstruktur: {len(topics_structure)} Oberthemen mit insgesamt {total_subtopics} Unterthemen")
         
         # Pass 2: Generate XML protocol with structured prompt
         xml_protocol = self.extract_meeting_structure(transcript)
@@ -239,8 +320,16 @@ def main():
     print("=== Automatisierte Besprechungsprotokoll-Generierung ===")
     print("Initialisiere LLM Agent...")
     
-    # Initialize the agent
-    agent = MeetingProtocolAgent(client)
+    # Check for previous protocols to learn from
+    previous_protocols = []
+    
+    if previous_protocols:
+        print(f"Verwende {len(previous_protocols)} vorherige Protokolle als Basis für Themenstruktur:")
+        for protocol in previous_protocols:
+            print(f"  - {protocol}")
+    
+    # Initialize the agent with previous protocols
+    agent = MeetingProtocolAgent(client, previous_protocols if previous_protocols else None)
     
     # Load the transcript
     print("Lade Transkript...")
