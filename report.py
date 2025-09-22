@@ -1,10 +1,7 @@
 import os
 from dotenv import load_dotenv
 from openai import OpenAI
-import json
 import xml.etree.ElementTree as ET
-from datetime import datetime
-import re
 import time
 
 load_dotenv()
@@ -60,7 +57,6 @@ BEISPIEL:
         <unterthema name="Vertrag">
             <info>Der Vertrag ist vorbereitet.</info>
             <aufgabe><zuständig>RWA</zuständig> muss Nachtrag <fällig>bis nächste Woche</fällig> prüfen.</aufgabe>
-            <info>Risikoprüfung ist in Arbeit.</info>
             <aufgabe><zuständig>AG</zuständig> sendet Entwurf <fällig>heute</fällig> an alle.</aufgabe>
         </unterthema>
         <unterthema name="[weiteres Unterthema falls vorhanden]">

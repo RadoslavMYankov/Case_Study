@@ -1,10 +1,7 @@
 import os
 from dotenv import load_dotenv
 from openai import OpenAI
-import json
 import xml.etree.ElementTree as ET
-from datetime import datetime
-import re
 
 load_dotenv()
 OPENAI_API_KEY = os.getenv("OPENAI_API_KEY")
@@ -30,59 +27,57 @@ Analysiere das gegebene Besprechungstranskript und extrahiere alle Besprechungsp
 Strukturiere diese in genau 2 Ebenen: Oberthema und Unterthema.
 
 WICHTIGE REGELN:
-1. Immer genau 2 Ebenen verwenden – Oberthema und Unterthema (nie 1 oder mehr als 2 Ebenen)
+1. Immer genau 2 Ebenen verwenden - Oberthema und Unterthema (nie 1 oder mehr als 2 Ebenen).
 2. Ein Oberthema darf mehrere Unterthemen enthalten; jedes Unterthema enthält 0..n Besprechungspunkte.
-3. Jeder Besprechungspunkt wird einem Oberthema–Unterthema-Paar zugeordnet.
-4. Verwende nur die unten aufgeführten Oberthema–Unterthema-Kombinationen.
-5. Gib ausschließlich gültiges XML mit genau einem Wurzelelement `<protokoll>` aus (keine Markdown-Formatierung).
+3. Jeder Besprechungspunkt wird einem Oberthema - Unterthema-Paar zugeordnet.
+4. Bestimme Oberthemen und Unterthemen eigenständig aus dem Inhalt des Transkripts (keine vorgegebenen Listen).
+5. Gib ausschließlich gültiges XML mit genau einem Wurzelelement <protokoll> aus (keine Markdown-Formatierung, keine Codeblöcke).
 
-VORDEFINIERTE STRUKTUR (genau 2 Ebenen):
-- Oberthema: "Bauherrenbelange" → Unterthema: "Vertrag"
-- Oberthema: "Vermietung" → Unterthema: "Gastronomie"  
-- Oberthema: "Organisation" → Unterthema: "Projektbeteiligte"
-- Oberthema: "Architektur" → Unterthema: "Barrierefreiheit"
-- Oberthema: "Architektur" → Unterthema: "Denkmalschutz"
-- Oberthema: "TGA" → Unterthema: "Strombetreiber"
-- Oberthema: "TWP, Gründung" → Unterthema: "Bauteiluntersuchungen"
-- Oberthema: "Brandschutz" → Unterthema: "Feuerwehrzugbewegung"
-- Oberthema: "Bauphysik" → Unterthema: "Allgemeines"
-- Oberthema: "Außenanlagen" → Unterthema: "Entwässerung"
-- Oberthema: "Außenanlagen" → Unterthema: "Kostenzuordnung"
-- Oberthema: "Ausschreibung & Vergabe" → Unterthema: "Qualitätssicherung"
-- Oberthema: "Kosten" → Unterthema: "Kostenrahmen"
+LEITLINIEN FÜR DIE STRUKTUR:
+- Wähle sehr allgemeine Oberthemen aus der Bauindustrie (z. B. Rechtliches, Kostenanalyse, Baugenehmigungen, Architektur, Technik, Terminplanung, Organisation, Qualitätssicherung, Sicherheit, Nachhaltigkeit, etc.).
+- Unterthemen sind spezifische Fachbereiche innerhalb des Oberthemas, aber NICHT konkrete Bauteile oder Komponenten (z. B. unter "Architektur" → "Raumplanung", "Fassadengestaltung", "Barrierefreiheit"; unter "Technik" → "Heizung/Lüftung", "Elektroinstallation", "Sanitärtechnik").
+- Vermeide zu spezifische Unterthemen, die sich auf einzelne Bauteile beziehen (z. B. "Fenster OG2" oder "Aufzug Schacht A").
+- Vermeide doppelte oder synonym benannte Ober-/Unterthemen innerhalb desselben Protokolls.
+- Erzeuge nur so viele Ober- und Unterthemen wie nötig; gruppiere inhaltlich zusammengehörige Punkte.
+- Keine dritte Ebene; keine freien Texte außerhalb der erlaubten Tags.
 
 AUSGABEFORMAT (XML, genau 2 Ebenen; mehrere Unterthemen pro Oberthema erlaubt):
 <?xml version="1.0" encoding="UTF-8"?>
 BEISPIEL:
 <protokoll>
-    <oberthema name="Bauherrenbelange">
-        <unterthema name="Vertrag">
-            <info>Der Vertrag ist vorbereitet.</info>
-            <aufgabe><zuständig>RWA</zuständig> muss Nachtrag <fällig>bis nächste Woche</fällig> prüfen.</aufgabe>
-        </unterthema>
-        <unterthema name="[weiteres Unterthema falls vorhanden]"><info>...</info></unterthema>
-    </oberthema>
     <oberthema name="Organisation">
-        <unterthema name="Projektbeteiligte">
+        <unterthema name="Projektkoordination">
             <info>Neue Teammitglieder wurden vorgestellt.</info>
-            <aufgabe><zuständig>Projektleiter</zuständig> koordiniert <fällig>ab sofort</fällig> die Kommunikation.</aufgabe>
+            <aufgabe><zuständig>Projektleitung</zuständig> koordiniert <fällig>ab sofort</fällig> die Kommunikation.</aufgabe>
+        </unterthema>
+    </oberthema>
+    <oberthema name="Architektur">
+        <unterthema name="Barrierefreiheit">
+            <info>Prüfung der Zugänglichkeitsstandards erforderlich.</info>
+        </unterthema>
+    </oberthema>
+    <oberthema name="Rechtliches">
+        <unterthema name="Baugenehmigungen">
+            <aufgabe><zuständig>Bauherr</zuständig> reicht <fällig>bis Ende des Monats</fällig> Nachträge ein.</aufgabe>
         </unterthema>
     </oberthema>
 </protokoll>
 
 WICHTIG: 
-- Nur genau 2 Ebenen: `<oberthema>` und `<unterthema>` (keine dritte Ebene).
-- Ein `<oberthema>` kann mehrere `<unterthema>`-Elemente enthalten.
-- Innerhalb der `<unterthema>`-Elemente verwende ausschließlich die strukturierten Tags.
-- Verfügbare Tags: `<info>`, `<aufgabe>`, `<zuständig>`, `<fällig>`.
+- Nur genau 2 Ebenen: <oberthema> und <unterthema> (keine dritte Ebene).
+- Ein <oberthema> kann mehrere <unterthema>-Elemente enthalten.
+- Innerhalb der <unterthema>-Elemente verwende ausschließlich die strukturierten Tags.
+- Verfügbare Tags: <info>, <aufgabe>, <zuständig>, <fällig>.
+- Keine zusätzlichen Attribute außer name an <oberthema> und <unterthema>.
+- Keine Markdown-Formatierung, keine Erklärtexte außerhalb des XML.
 
 TAG-VERWENDUNG:
-- <info>: Für reine Informationen oder Status-Updates
-- <aufgabe>: Für zu erledigende Aufgaben
-- <zuständig>: Für verantwortliche Personen (innerhalb von <aufgabe>)
-- <fällig>: Für Termine und Deadlines (innerhalb von <aufgabe>)
+- <info>: Für reine Informationen oder Status-Updates.
+- <aufgabe>: Für zu erledigende Aufgaben.
+- <zuständig>: Für verantwortliche Personen (innerhalb von <aufgabe>).
+- <fällig>: Für Termine und Deadlines (innerhalb von <aufgabe>).
 
-Analysiere das Transkript sorgfältig, identifiziere alle Besprechungspunkte und ordne sie den passenden Oberthema-Unterthema-Kombinationen zu.
+Analysiere das Transkript sorgfältig, identifiziere alle Besprechungspunkte, leite passende Ober- und Unterthemen ab und ordne die Punkte zu.
 Gib das Ergebnis direkt als gültiges XML aus, ohne zusätzliche Formatierung oder Markdown.
 """
 
@@ -170,7 +165,7 @@ def main():
     
     if result:
         # Save to files
-        agent.save_protocol(result, "resources/meeting_protocol_given_transcript.xml")
+        agent.save_protocol(result, "resources/meeting_protocol_task3_agentic.xml")
         print("Protokoll erfolgreich generiert!")
         
     else:
