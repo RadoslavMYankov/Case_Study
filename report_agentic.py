@@ -86,12 +86,24 @@ Analysiere das Transkript und identifiziere die relevanten Themen.
 """
 
     def _create_structured_system_prompt(self, topics_structure):
+        print(f"DEBUG: topics_structure eingegangen: {topics_structure}")
+        print(f"DEBUG: Anzahl Topics: {len(topics_structure) if topics_structure else 0}")
+        
         predefined_structure = "\n".join([
             f'- Oberthema: "{topic}" → Unterthema: "{subtopic}"'
             for topic, subtopics in topics_structure.items()
             for subtopic in subtopics
         ])
-        
+
+        print("=" * 60)
+        print("VERWENDETE VORDEFINIERTE STRUKTUR FÜR XML-GENERIERUNG:")
+        print("=" * 60)
+        if predefined_structure:
+            print(predefined_structure)
+        else:
+            print("WARNUNG: Keine Struktur vorhanden!")
+        print("=" * 60)
+
         return f"""
 Du bist ein Experte für die Strukturierung von Besprechungsprotokollen aus der Bauindustrie.
 
@@ -181,20 +193,43 @@ Gib das Ergebnis direkt als gültiges XML aus, ohne zusätzliche Formatierung od
 
     def _parse_topics_structure(self, topics_text):
         """
-        Parse the topics structure from the LLM response
+        Parse the topics structure from the LLM response - robust parsing
         """
+        print("DEBUG: Parsing topics from LLM response:")
+        print(f"DEBUG: topics_text = '{topics_text}'")
+        
         topics_structure = {}
         current_topic = None
         
         for line in topics_text.split('\n'):
             line = line.strip()
-            if line.startswith('- Oberthema:'):
-                current_topic = line.replace('- Oberthema:', '').strip().strip('"[]')
-                topics_structure[current_topic] = []
-            elif line.startswith('  - Unterthema:') and current_topic:
-                subtopic = line.replace('  - Unterthema:', '').strip().strip('"[]')
-                topics_structure[current_topic].append(subtopic)
+            print(f"DEBUG: Processing line: '{line}'")
+            
+            # Check for various formats of Oberthema
+            if line.startswith('- Oberthema:') or line.startswith('**Oberthema:') or 'Oberthema' in line and ':' in line:
+                # Extract topic name after colon, remove quotes and brackets
+                topic_part = line.split(':', 1)[1] if ':' in line else line
+                current_topic = topic_part.strip().strip('"[]\'*')
+                if current_topic:
+                    topics_structure[current_topic] = []
+                    print(f"DEBUG: Found Oberthema: '{current_topic}'")
+            
+            # Check for various formats of Unterthema
+            elif ('Unterthema' in line or line.startswith('  - ')) and current_topic:
+                # Handle different formats
+                if 'Unterthema:' in line:
+                    subtopic_part = line.split('Unterthema:', 1)[1]
+                elif line.startswith('  - '):
+                    subtopic_part = line[4:]  # Remove '  - '
+                else:
+                    continue
+                    
+                subtopic = subtopic_part.strip().strip('"[]\'*')
+                if subtopic and subtopic not in topics_structure[current_topic]:
+                    topics_structure[current_topic].append(subtopic)
+                    print(f"DEBUG: Added Unterthema: '{subtopic}' to '{current_topic}'")
         
+        print(f"DEBUG: Final parsed topics_structure: {topics_structure}")
         return topics_structure
 
     def _merge_topics_with_existing(self, new_topics):
@@ -232,11 +267,15 @@ Gib das Ergebnis direkt als gültiges XML aus, ohne zusätzliche Formatierung od
         """
         Extract XML protocol directly from transcript using LLM with structured prompt
         """
+        print(f"DEBUG: self.identified_topics = {self.identified_topics}")
+        
         if not self.identified_topics:
             raise ValueError("Themen müssen zuerst identifiziert werden. Rufe identify_topics_from_transcript() auf.")
         
         try:
             print("Zweiten Durchgang: Generiere strukturiertes XML-Protokoll...")
+            print(f"DEBUG: Übergebe topics_structure an _create_structured_system_prompt: {self.identified_topics}")
+            
             # Generate structured system prompt based on identified topics
             structured_prompt = self._create_structured_system_prompt(self.identified_topics)
             
@@ -342,7 +381,7 @@ def main():
     
     if result:
         # Save to files
-        agent.save_protocol(result, "resources/meeting_protocol_agentic.xml")
+        agent.save_protocol(result, "resources/meeting_protocol_agentic_v2.xml")
         print("Protokoll erfolgreich generiert!")
         
     else:
